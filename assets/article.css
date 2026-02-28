@@ -3,7 +3,16 @@
     color: #FFFFFF;
     font-family: "Source Han Serif CN", serif;
     font-style: normal;
+    position: relative;
+    overflow: hidden;
     transition: width 0.8s ease-in-out;
+}
+
+.article .articleBody {
+    position: relative;
+    height: 100%;
+    min-height: 0;
+    overflow: auto;
 }
 
 .article .title {
@@ -34,17 +43,10 @@
 /* 文章区域激活状态样式开始 */
 .articleActive {
     width: 70%;
-    /* 让.article成为定位参照系 */
-    position: relative;
-    /* 外层不滚动 滚动交给.articleBody */
-    overflow: hidden;
 }
 
 /* 滚动区域 */
 .articleActive .articleBody {
-    position: relative;
-    height: 100%;
-    overflow: auto;
     /* 给底部留空间，避免内容被悬浮按钮挡住 */
     padding-bottom: 68px;
 }
@@ -130,8 +132,15 @@
     pointer-events: none;
 }
 
+.articleInactive .articleBody {
+    padding-bottom: 121px;
+}
+
 .articleInactive .bottomButton {
-    position: relative;
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
     /* 防止伪元素溢出 */
     overflow: hidden;
     width: 100%;
@@ -169,22 +178,14 @@
 }
 
 /* 让SimpleBar内部内容区成为纵向flex容器 */
-.articleInactive[data-simplebar] .simplebar-content {
+.articleInactive .articleBody .simplebar-content {
     display: flex;
     flex-direction: column;
-    /* Tips: 内容不足时也撑满可视高度 .bottomButton的margin-top:auto才能把按钮推到底 */
-    min-height: 100%;
 }
 
 /* 保证wrapper高度可用 */
-.articleInactive[data-simplebar] .simplebar-content-wrapper {
+.articleInactive .articleBody .simplebar-content-wrapper {
     height: 100%;
-}
-
-/* 按钮推到底 */
-.articleInactive[data-simplebar] .bottomButton {
-    margin-top: auto;
-    flex: 0 0 auto;
 }
 /* 文章区域非激活状态样式结束 */
 
@@ -244,5 +245,9 @@
 
 .hasMaskButton:hover::before{
     opacity: 1;
+}
+
+.articleContent {
+    margin: 0 38px 38px 39px;
 }
 /* 蒙版状态样式结束 */

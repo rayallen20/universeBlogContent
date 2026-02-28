@@ -1,6 +1,7 @@
 import {dfsFindFirstLeafNode, dfsFindNodeWithPath, initCollapsed, renderTree, tree} from "../structure/tree";
 import {ensureNodeVisible, expandPath, toggleFolder} from "../interaction/toggleFolder";
-import {mountSimpleBar, unmountSimpleBar} from "./simpleBarLib";
+import {mountSimpleBar} from "./simpleBarLib";
+import {renderMarkdownToHtml} from "./markdownRenderer";
 
 /**
  * @type {Object} state - 本对象用于保存页面当前的渲染状态
@@ -29,6 +30,28 @@ const catalogueElement = document.querySelector('.catalogue')
  * */
 const articleElement = document.querySelector('.article')
 
+// 右侧区域采用“固定骨架 + 更新内容”的渲染方式，避免反复销毁/重建滚动宿主。
+/**
+ * @type {HTMLDivElement|null} articleBodyElement - 文章区域滚动宿主(.articleBody)
+ * */
+let articleBodyElement = null
+/**
+ * @type {HTMLHeadingElement|null} articleTitleElement - 文章标题元素(.title)
+ * */
+let articleTitleElement = null
+/**
+ * @type {HTMLDivElement|null} articleContentElement - 文章正文容器(.articleContent)
+ * */
+let articleContentElement = null
+/**
+ * @type {HTMLSpanElement|null} articleCreatedAtElement - 文章日期元素(.createdAt)
+ * */
+let articleCreatedAtElement = null
+/**
+ * @type {HTMLButtonElement|null} articleButtonElement - 底部操作按钮
+ * */
+let articleButtonElement = null
+
 /**
  * @type {HTMLHeadingElement} pageTitleElement - 页面头部的标题元素
  * */
@@ -39,6 +62,7 @@ const pageTitleElement = document.querySelector('.header h2');
  * 初态: 渲染根节点(非叶节点)
  * */
 export function initRender() {
+    createArticleScaffold()
     renderCatalogue()
     renderArticle()
     renderPageTitle()
@@ -51,6 +75,9 @@ export function initRender() {
     catalogueElement.addEventListener('click', clickHandle)
 }
 
+/**
+ * 本函数用于根据当前激活节点路径更新页面头部标题
+ * */
 function renderPageTitle() {
     if (state.rootToActivePath.length === 0) {
         pageTitleElement.textContent = state.activeNode.name
@@ -114,7 +141,7 @@ function renderArticle() {
  *             <div class="literal"></div>
  *         </h2>
  *
- *         <p class="content"></p>
+ *         <div class="articleContent markdown-body"></div>
  *
  *         <span class="createdAt">2026-01-22</span>
  *     </div>
@@ -126,117 +153,62 @@ function renderArticle() {
  * </div>
  * */
 function renderActiveArticle() {
-    // 卸载SimpleBar自定义滚动条
-    unmountSimpleBar(articleElement)
-    // 移除simplebar属性以卸载自定义滚动条
-    articleElement.removeAttribute('data-simplebar')
-
-    // 清空文章区域结构
-    articleElement.replaceChildren()
-
-    // 设置文章区域为激活态
+    // 激活态：目录弱化，文章主视图。
     articleElement.classList.remove('articleInactive')
     articleElement.classList.add('articleActive')
+    articleElement.classList.remove('hasMask')
 
-    // 创建滚动区域
-    const articleBodyElement = document.createElement('div')
-    articleBodyElement.classList.add('articleBody')
-    // 为滚动区域添加simplebar属性以启用自定义滚动条
-    articleBodyElement.setAttribute('data-simplebar', '');
-    articleElement.appendChild(articleBodyElement)
-
-    // 创建标题元素
-    const titleElement = document.createElement('h2')
-    titleElement.classList.add('title')
+    articleTitleElement.replaceChildren()
+    articleTitleElement.classList.add('title')
     // 左侧小梯形
     const leftTrapezoidElement = document.createElement('div')
     leftTrapezoidElement.classList.add('leftTrapezoid')
-    titleElement.appendChild(leftTrapezoidElement)
+    articleTitleElement.appendChild(leftTrapezoidElement)
     // 右侧文字
     const titleLiteralElement = document.createElement('div')
     titleLiteralElement.classList.add('literal')
     titleLiteralElement.textContent = state.activeNode.name
-    titleElement.appendChild(titleLiteralElement)
-    articleBodyElement.appendChild(titleElement)
+    articleTitleElement.appendChild(titleLiteralElement)
 
-    // 创建内容段落元素
-    const paragraphElement = document.createElement('p')
-    paragraphElement.classList.add('content')
-    paragraphElement.textContent = getNonleafContent(state.activeNode)
-    articleBodyElement.appendChild(paragraphElement)
+    articleContentElement.classList.remove('content')
+    articleContentElement.classList.add('articleContent', 'markdown-body')
+    // 文件节点按 Markdown 渲染，输出经 sanitize 的安全 HTML。
+    articleContentElement.innerHTML = renderMarkdownToHtml(getLeafMarkdownContent(state.activeNode))
+    articleCreatedAtElement.textContent = state.activeNode.createdAt
 
-    // 创建写作日期元素
-    const createdAtElement = document.createElement('span')
-    createdAtElement.classList.add('createdAt')
-    createdAtElement.textContent = state.activeNode.createdAt
-    articleBodyElement.appendChild(createdAtElement)
-
-    // 创建底部按钮元素
-    const buttonElement = document.createElement('button')
-    buttonElement.classList.add('bottomButton')
-    // 左侧字体图标
-    const buttonIconElement = document.createElement('i')
-    buttonIconElement.classList.add('iconfont', 'icon-mulu')
-    buttonElement.appendChild(buttonIconElement)
-    // 右侧文字
-    const buttonLiteralElement = document.createElement('span')
-    buttonLiteralElement.classList.add('literal')
-    buttonLiteralElement.textContent = '专注目录'
-    buttonElement.appendChild(buttonLiteralElement)
-    buttonElement.addEventListener('click', concentrateCatalogue)
-    articleElement.appendChild(buttonElement)
+    resetToConcentrateButton()
+    // 内容切换后重新计算滚动条尺寸。
+    mountSimpleBar(articleBodyElement)
 }
 
 /**
  * 本函数用于渲染非激活状态的文章区域
  * 非激活状态的文章区域结构为:
- * <div class="article" data-simplebar>
- *     <h2 class="title"></h2>
- *
- *     <p class="content"></p>
+ * <div class="article">
+ *     <div class="articleBody" data-simplebar>
+ *         <h2 class="title"></h2>
+ *         <div class="articleContent content"></div>
+ *     </div>
  *
  *     <button class="bottomButton">开启文章</button>
  * </div>
  * */
 function renderInactiveArticle() {
-    // 卸载SimpleBar自定义滚动条
-    unmountSimpleBar(articleElement)
-
-    // 清空文章区域结构
-    articleElement.replaceChildren()
-
-    // 设置文章区域为非激活态
+    // 非激活态：展示目录节点简介，等待用户“开启文章”。
     articleElement.classList.remove('articleActive')
+    articleElement.classList.remove('hasMask')
     articleElement.classList.add('articleInactive')
 
-    // 构建文章区域内容
-    // 创建标题元素
-    const titleElement = document.createElement('h2')
-    titleElement.classList.add('title')
-    titleElement.textContent = state.activeNode.name
-    articleElement.appendChild(titleElement)
+    articleTitleElement.replaceChildren()
+    articleTitleElement.textContent = state.activeNode.name
 
-    // 创建内容段落元素
-    const paragraphElement = document.createElement('p')
-    paragraphElement.classList.add('content')
-    paragraphElement.textContent = state.activeNode.intro
-    articleElement.appendChild(paragraphElement)
+    articleContentElement.classList.remove('markdown-body')
+    articleContentElement.classList.add('articleContent', 'content')
+    articleContentElement.textContent = state.activeNode.intro
+    articleCreatedAtElement.textContent = state.activeNode.createdAt
 
-    // 创建写作日期元素
-    const createdAtElement = document.createElement('span')
-    createdAtElement.classList.add('createdAt')
-    createdAtElement.textContent = state.activeNode.createdAt
-    articleElement.appendChild(createdAtElement)
-
-    // 创建底部按钮元素
-    const buttonElement = document.createElement('button')
-    buttonElement.classList.add('bottomButton')
-    buttonElement.textContent = '开启文章'
-    buttonElement.addEventListener('click', openArticle)
-    articleElement.appendChild(buttonElement)
-
-    // 为文章区域挂载SimpleBar自定义滚动条
-    mountSimpleBar(articleElement)
+    resetToOpenArticleButton()
+    mountSimpleBar(articleBodyElement)
 }
 
 /**
@@ -259,8 +231,6 @@ function changeActiveNode(targetId) {
     if (state.activeNode.type === 'file') {
         state.phase = 'renderLeaf'
     }
-
-    console.log(state.phase)
 
     renderPageTitle()
     renderCatalogue()
@@ -320,17 +290,10 @@ function concentrateCatalogue(event) {
     // 增加蒙版
     articleElement.classList.add('hasMask')
 
-    // 移除按钮的当前样式和专注目录的监听器
-    const bottomButton = articleElement.querySelector('.bottomButton')
-    bottomButton.classList.remove('bottomButton')
-    bottomButton.removeEventListener('click', concentrateCatalogue)
-
-    // 修改样式
-    bottomButton.textContent = '开启文章'
-    bottomButton.classList.add('hasMaskButton')
-
-    // 创建事件监听
-    bottomButton.addEventListener('click', resetToArticleActive)
+    articleButtonElement.className = 'hasMaskButton'
+    articleButtonElement.replaceChildren()
+    articleButtonElement.textContent = '开启文章'
+    articleButtonElement.onclick = resetToArticleActive
 }
 
 /**
@@ -352,41 +315,133 @@ function resetToArticleActive(event) {
     // 移除蒙版
     articleElement.classList.remove('hasMask')
 
-    // 恢复按钮的样式和监听器
-    const hasMaskButton = articleElement.querySelector('.hasMaskButton')
-    hasMaskButton.classList.remove('hasMaskButton')
-    hasMaskButton.removeEventListener('click', resetToArticleActive)
-    hasMaskButton.textContent = ''
-    hasMaskButton.classList.add('bottomButton')
-
-    // 左侧字体图标
-    const buttonIconElement = document.createElement('i')
-    buttonIconElement.classList.add('iconfont', 'icon-mulu')
-    hasMaskButton.appendChild(buttonIconElement)
-
-    // 右侧文字
-    const buttonLiteralElement = document.createElement('span')
-    buttonLiteralElement.classList.add('literal')
-    buttonLiteralElement.textContent = '专注目录'
-    hasMaskButton.appendChild(buttonLiteralElement)
-
-    // 添加监听器
-    hasMaskButton.addEventListener('click', concentrateCatalogue)
+    resetToConcentrateButton()
 }
 
 /**
- * 本函数用于模拟生成非叶节点的内容
- * @param {Object} node - 非叶节点对象
- * @returns {string} - 生成的内容字符串
+ * 本函数用于获取叶子节点的 Markdown 内容
+ * 规则:
+ * 1. 若节点包含content字段且非空,直接返回该字段
+ * 2. 否则返回一份用于联调滚动/样式的长示例文档
+ * @param {Object} node - 当前叶子节点对象
+ * @returns {string} - Markdown 文本
  * */
-function getNonleafContent(node) {
-    let content = node.name + '的内容'
-
-    for (let i = 0; i < 10; i++) {
-        content += content
+function getLeafMarkdownContent(node) {
+    // 若数据源已提供正文，优先使用真实 Markdown。
+    if (typeof node.content === 'string' && node.content.trim() !== '') {
+        return node.content
     }
 
-    return content
+    // 否则生成一份足够长的示例文档，用于滚动/样式联调。
+    const sectionList = []
+    for (let index = 1; index <= 12; index++) {
+        sectionList.push(`### 示例章节 ${index}
+
+这是第 ${index} 段示例正文，用于验证右侧文章区在长内容场景下的滚动行为是否正常，包含普通段落、列表、引用和代码块。
+
+- 要点 A：滚动条轨道与滑块的渐变样式
+- 要点 B：内容区和底部按钮的遮挡关系
+- 要点 C：专注目录/恢复文章状态切换后的滚动条是否仍生效
+
+> 这是第 ${index} 段引用内容，用来观察块级元素的间距与排版。
+
+\`\`\`js
+const chapter = ${index}
+const title = '章节-' + chapter
+const nodeName = '${node.name}'
+console.log({ chapter, title, nodeName })
+\`\`\`
+`)
+    }
+
+    return `## ${node.name}
+
+这是示例 Markdown 长文档，后续可以直接替换为真实文章正文。
+
+### 当前节点信息
+
+- 名称：${node.name}
+- 创建时间：${node.createdAt}
+- 节点 ID：${node.id}
+
+> 目录区交互保持不变，右侧统一使用 \`.articleBody\` 作为滚动宿主。
+
+\`\`\`js
+const articleNode = {
+    id: ${node.id},
+    name: '${node.name}'
+}
+\`\`\`
+
+${sectionList.join('\n\n')}
+`
+}
+
+/**
+ * 本函数用于创建右侧文章区的固定骨架结构并初始化滚动宿主
+ * 骨架仅创建一次,后续状态切换只更新内容
+ * */
+function createArticleScaffold() {
+    // 只在初始化阶段创建一次骨架：外层 article + 滚动层 articleBody + 底部按钮。
+    articleElement.replaceChildren()
+    articleElement.classList.remove('hasMask')
+
+    articleBodyElement = document.createElement('div')
+    articleBodyElement.classList.add('articleBody')
+    articleBodyElement.setAttribute('data-simplebar', '')
+
+    articleTitleElement = document.createElement('h2')
+    articleTitleElement.classList.add('title')
+
+    articleContentElement = document.createElement('div')
+    articleContentElement.classList.add('articleContent')
+
+    articleCreatedAtElement = document.createElement('span')
+    articleCreatedAtElement.classList.add('createdAt')
+
+    articleBodyElement.appendChild(articleTitleElement)
+    articleBodyElement.appendChild(articleContentElement)
+    articleBodyElement.appendChild(articleCreatedAtElement)
+
+    articleButtonElement = document.createElement('button')
+    articleButtonElement.classList.add('bottomButton')
+
+    articleElement.appendChild(articleBodyElement)
+    articleElement.appendChild(articleButtonElement)
+
+    // SimpleBar 始终挂在 articleBody（单一滚动宿主）。
+    mountSimpleBar(articleBodyElement)
+}
+
+/**
+ * 本函数用于将底部按钮切换为非激活态文案和行为
+ * */
+function resetToOpenArticleButton() {
+    // 非激活态按钮：纯文本“开启文章”。
+    articleButtonElement.className = 'bottomButton'
+    articleButtonElement.replaceChildren()
+    articleButtonElement.textContent = '开启文章'
+    articleButtonElement.onclick = openArticle
+}
+
+/**
+ * 本函数用于将底部按钮切换为激活态文案和行为
+ * */
+function resetToConcentrateButton() {
+    // 激活态按钮：图标 + “专注目录”。
+    articleButtonElement.className = 'bottomButton'
+    articleButtonElement.replaceChildren()
+
+    const buttonIconElement = document.createElement('i')
+    buttonIconElement.classList.add('iconfont', 'icon-mulu')
+    articleButtonElement.appendChild(buttonIconElement)
+
+    const buttonLiteralElement = document.createElement('span')
+    buttonLiteralElement.classList.add('literal')
+    buttonLiteralElement.textContent = '专注目录'
+    articleButtonElement.appendChild(buttonLiteralElement)
+
+    articleButtonElement.onclick = concentrateCatalogue
 }
 
 /**
@@ -416,5 +471,6 @@ function clickHandle(event) {
     // 会覆盖掉原有的样式 因此在切换节点时需要清除行内样式
     articleElement.style = ''
     catalogueElement.style = ''
+    articleElement.classList.remove('hasMask')
     changeActiveNode(targetId)
 }
