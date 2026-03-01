@@ -1,13 +1,14 @@
 const path = require("path")
 const HtmlWebpackPlugin = require("html-webpack-plugin")
 const MiniCssExtractPlugin = require("mini-css-extract-plugin")
+const {VueLoaderPlugin} = require("vue-loader")
 
 module.exports = (env, argv) => {
     const isProd = argv.mode === "production"
 
     return {
         mode: isProd ? "production" : "development",
-        entry: { index: "./src/index.js" },
+        entry: { index: "./src/main.js" },
         output: {
             path: path.resolve(__dirname, "dist"),
             filename: isProd ? "[name].[contenthash].js" : "[name].bundle.js",
@@ -30,12 +31,23 @@ module.exports = (env, argv) => {
                 filename: "index.html",
                 chunks: ["index"],
             }),
+            new VueLoaderPlugin(),
             ...(isProd
                 ? [new MiniCssExtractPlugin({ filename: "[name].[contenthash].css" })]
                 : []),
         ],
+        resolve: {
+            extensions: [".js", ".vue"],
+            alias: {
+                vue$: "vue/dist/vue.esm-bundler.js",
+            },
+        },
         module: {
             rules: [
+                {
+                    test: /\.vue$/,
+                    loader: "vue-loader",
+                },
                 {
                     test: /\.m?js$/,
                     exclude: /node_modules/,
