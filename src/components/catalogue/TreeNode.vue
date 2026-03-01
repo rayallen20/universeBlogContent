@@ -1,7 +1,7 @@
 <template>
     <li
         class="node"
-        :class="[`node_${node.type}`, { isCollapsed: collapsed }]"
+        :class="[`node_${node.type}`, { isCollapsed: collapsed, animating: animating }]"
         :data-id="String(node.id)"
         :style="{ '--depth': String(depth) }"
     >
@@ -29,6 +29,7 @@
                 :node="child"
                 :depth="depth + 1"
                 :is-collapsed="isCollapsed"
+                :is-animating="isAnimating"
             />
         </ul>
     </li>
@@ -50,10 +51,15 @@ const props = defineProps({
         type: Function,
         required: true,
     },
+    isAnimating: {
+        type: Function,
+        required: true,
+    },
 })
 
 const hasChildren = computed(() => Array.isArray(props.node.children) && props.node.children.length > 0)
 const collapsed = computed(() => props.node.type === 'folder' && props.isCollapsed(props.node.id))
+const animating = computed(() => props.node.type === 'folder' && props.isAnimating(props.node.id))
 const rowClass = computed(() => {
     if (props.depth === 0) {
         return 'primaryRow'

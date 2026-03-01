@@ -7,7 +7,11 @@
         @click="onCatalogueClick"
     >
         <h3>目录&nbsp;Contact</h3>
-        <TreeView :root="treeData" :is-collapsed="isCollapsed" />
+        <TreeView
+            :root="treeData"
+            :is-collapsed="isCollapsed"
+            :is-animating="isAnimating"
+        />
     </div>
 </template>
 
@@ -44,6 +48,7 @@ const props = defineProps({
 })
 
 const catalogueRef = ref(null)
+const animatingIdSet = ref(new Set())
 
 const catalogueClass = computed(() => {
     return props.phase === 'renderLeaf' ? 'catalogueInactive' : 'catalogueActive'
@@ -71,16 +76,19 @@ function onCatalogueClick(event) {
 }
 
 async function animateFolderToggle(liElement, folderId) {
+    addAnimating(folderId)
+    await nextTick()
+
     const childrenElement = liElement.querySelector(':scope > ul.children')
     if (childrenElement === null) {
         props.onToggleFolder(folderId)
         await nextTick()
         recalculate()
+        removeAnimating(folderId)
         return
     }
 
     const collapsed = props.isCollapsed(folderId)
-    liElement.classList.add('animating')
 
     if (collapsed) {
         props.onToggleFolder(folderId)
@@ -95,7 +103,7 @@ async function animateFolderToggle(liElement, folderId) {
                 return
             }
             childrenElement.style.height = 'auto'
-            liElement.classList.remove('animating')
+            removeAnimating(folderId)
             childrenElement.removeEventListener('transitionend', onEnd)
         }
 
@@ -117,13 +125,29 @@ async function animateFolderToggle(liElement, folderId) {
         if (event.propertyName !== 'height') {
             return
         }
-        liElement.classList.remove('animating')
+        removeAnimating(folderId)
         childrenElement.removeEventListener('transitionend', onEnd)
     }
 
     childrenElement.addEventListener('transitionend', onEnd)
     await nextTick()
     recalculate()
+}
+
+function isAnimating(folderId) {
+    return animatingIdSet.value.has(folderId)
+}
+
+function addAnimating(folderId) {
+    const nextSet = new Set(animatingIdSet.value)
+    nextSet.add(folderId)
+    animatingIdSet.value = nextSet
+}
+
+function removeAnimating(folderId) {
+    const nextSet = new Set(animatingIdSet.value)
+    nextSet.delete(folderId)
+    animatingIdSet.value = nextSet
 }
 
 function getCatalogueElement() {

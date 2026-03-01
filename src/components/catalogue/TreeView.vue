@@ -1,6 +1,11 @@
 <template>
     <ul class="tree">
-        <TreeNode :node="root" :depth="0" :is-collapsed="isCollapsed" />
+        <TreeNode
+            :node="root"
+            :depth="0"
+            :is-collapsed="isCollapsed"
+            :is-animating="isAnimating"
+        />
     </ul>
 </template>
 
@@ -13,6 +18,10 @@ defineProps({
         required: true,
     },
     isCollapsed: {
+        type: Function,
+        required: true,
+    },
+    isAnimating: {
         type: Function,
         required: true,
     },
